@@ -20,7 +20,7 @@ if [[ "$status" == on* ]]; then
     echo "---"
     echo "Hotspot mode ACTIVE"
     if [ -n "$paused" ]; then
-        echo "Paused daemons: $paused | font=Menlo size=11"
+        echo "Paused: $paused | font=Menlo size=11"
     fi
     echo "---"
     echo "Resume sync (turn OFF) | shell=$CMD param0=off terminal=false refresh=true"

@@ -36,6 +36,23 @@ EOF
     export HOTSPOT_MODE_KILLALL="$mock"
 }
 
+# Install a fake sudo: logs the command, returns 0 if $SUDOERS_OK is set,
+# else 1 (mimicking "a password is required").
+install_mock_sudo() {
+    local mock="$SANDBOX/sudo-mock"
+    cat > "$mock" <<EOF
+#!/bin/sh
+echo "sudo \$*" >> "$MOCK_LOG"
+[ -f "$SANDBOX/sudoers_ok" ] && exit 0
+exit 1
+EOF
+    chmod +x "$mock"
+    export HOTSPOT_MODE_SUDO="$mock"
+}
+
+allow_sudo()  { : > "$SANDBOX/sudoers_ok"; }
+deny_sudo()   { rm -f "$SANDBOX/sudoers_ok"; }
+
 mark_running() { printf '%s\n' "$@" > "$RUNNING_FILE"; }
 
 assert_called() {

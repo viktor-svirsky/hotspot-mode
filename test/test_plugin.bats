@@ -53,10 +53,10 @@ set_status() { echo "$1" > "$SANDBOX_STATUS_FILE"; }
     [[ "$first" == *"sfcolor=orange"* ]]
 }
 
-@test "on state: lists paused daemons" {
+@test "on state: lists paused targets" {
     set_status "on bird cloudd fileproviderd"
     run "$PLUGIN"
-    [[ "$output" == *"Paused daemons: bird cloudd fileproviderd"* ]]
+    [[ "$output" == *"Paused: bird cloudd fileproviderd"* ]]
 }
 
 @test "on state: shows Resume action" {

@@ -1,55 +1,98 @@
 #!/usr/bin/env bash
 # hotspot-mode - pause upload-heavy macOS daemons while tethered.
 #
-# Suspends iCloud Drive / CloudKit / file provider / iTunes-cloud sync via
-# SIGSTOP so they stop fighting for the cell uplink. Resume with `off`.
+# Always: SIGSTOPs user-owned sync daemons (iCloud Drive, CloudKit, file
+# provider, iTunes-cloud). No privileges required.
 #
-# No sudo required: these daemons run as the current user.
+# Optional: if /etc/sudoers.d/hotspot-mode-system is installed (see
+# install.sh --with-system), also pauses Time Machine and Spotlight indexing
+# via `sudo -n tmutil disable` and `sudo -n mdutil -a -i off`. Without
+# the sudoers entry these silently no-op.
 
-set -uo pipefail
+set -o pipefail
 
 DAEMONS="${HOTSPOT_MODE_DAEMONS:-bird cloudd fileproviderd itunescloudd}"
+SYSTEM_FEATURES="${HOTSPOT_MODE_SYSTEM_FEATURES:-tm spotlight}"
 STATE_FILE="${HOTSPOT_MODE_STATE_FILE:-/tmp/hotspot-mode.state}"
 KILLALL="${HOTSPOT_MODE_KILLALL:-killall}"
+SUDO="${HOTSPOT_MODE_SUDO:-sudo}"
+
+system_disable() {
+    case "$1" in
+        tm)        "$SUDO" -n /usr/bin/tmutil disable >/dev/null 2>&1 ;;
+        spotlight) "$SUDO" -n /usr/bin/mdutil -a -i off >/dev/null 2>&1 ;;
+        *)         return 1 ;;
+    esac
+}
+
+system_enable() {
+    case "$1" in
+        tm)        "$SUDO" -n /usr/bin/tmutil enable >/dev/null 2>&1 ;;
+        spotlight) "$SUDO" -n /usr/bin/mdutil -a -i on >/dev/null 2>&1 ;;
+        *)         return 1 ;;
+    esac
+}
 
 cmd_on() {
-    local paused=()
+    local paused=() systems=()
     for d in $DAEMONS; do
         if "$KILLALL" -STOP "$d" 2>/dev/null; then
             paused+=("$d")
         fi
     done
-    if [ "${#paused[@]}" -eq 0 ]; then
-        : > "$STATE_FILE"
-        echo "hotspot-mode: ON (no listed daemons were running)"
+    for s in $SYSTEM_FEATURES; do
+        if system_disable "$s"; then
+            systems+=("$s")
+        fi
+    done
+    {
+        [ "${#paused[@]}" -gt 0 ] && printf '%s\n' "${paused[@]}"
+        for s in "${systems[@]}"; do
+            printf 'system %s\n' "$s"
+        done
+    } > "$STATE_FILE"
+    local msg="hotspot-mode: ON"
+    if [ "${#paused[@]}" -eq 0 ] && [ "${#systems[@]}" -eq 0 ]; then
+        msg+=" (nothing to pause)"
     else
-        printf '%s\n' "${paused[@]}" > "$STATE_FILE"
-        echo "hotspot-mode: ON (paused: ${paused[*]})"
+        [ "${#paused[@]}" -gt 0 ] && msg+=" (paused: ${paused[*]})"
+        [ "${#systems[@]}" -gt 0 ] && msg+=" (system: ${systems[*]})"
     fi
+    echo "$msg"
 }
 
 cmd_off() {
     if [ -f "$STATE_FILE" ]; then
-        while IFS= read -r d; do
-            [ -n "$d" ] && "$KILLALL" -CONT "$d" 2>/dev/null || true
+        while IFS= read -r line; do
+            case "$line" in
+                "")          ;;
+                "system "*)  system_enable "${line#system }" || true ;;
+                *)           "$KILLALL" -CONT "$line" 2>/dev/null || true ;;
+            esac
         done < "$STATE_FILE"
         rm -f "$STATE_FILE"
     fi
-    # Belt+suspenders: resume every known daemon in case state was lost.
+    # Belt+suspenders: resume every known target in case state was lost.
     for d in $DAEMONS; do
         "$KILLALL" -CONT "$d" 2>/dev/null || true
+    done
+    for s in $SYSTEM_FEATURES; do
+        system_enable "$s" 2>/dev/null || true
     done
     echo "hotspot-mode: OFF"
 }
 
 cmd_status() {
     if [ -f "$STATE_FILE" ]; then
-        local paused
-        paused=$(tr '\n' ' ' < "$STATE_FILE" | sed 's/[[:space:]]*$//')
-        if [ -z "$paused" ]; then
-            echo "on"
+        local items
+        items=$(awk 'NF>0 {
+            if ($1 == "system") { sub(/^system[[:space:]]*/, ""); print }
+            else print
+        }' "$STATE_FILE" | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+        if [ -n "$items" ]; then
+            echo "on $items"
         else
-            echo "on $paused"
+            echo "on"
         fi
     else
         echo "off"

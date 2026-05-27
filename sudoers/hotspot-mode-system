@@ -1,0 +1,7 @@
+# Passwordless sudo for hotspot-mode's optional system features.
+# Install to /etc/sudoers.d/hotspot-mode-system with `install -m 0440 -o root -g wheel`.
+# Replace __USER__ with the target login (install.sh --with-system does this).
+__USER__ ALL=(root) NOPASSWD: /usr/bin/tmutil disable
+__USER__ ALL=(root) NOPASSWD: /usr/bin/tmutil enable
+__USER__ ALL=(root) NOPASSWD: /usr/bin/mdutil -a -i off
+__USER__ ALL=(root) NOPASSWD: /usr/bin/mdutil -a -i on

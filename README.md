@@ -49,13 +49,31 @@ it works *today* on macOS 26.
 ```
 git clone https://github.com/viktor-svirsky/hotspot-mode.git
 cd hotspot-mode
-./install.sh
+./install.sh                 # iCloud-only (default, no sudo)
+./install.sh --with-system   # also pause Time Machine + Spotlight via passwordless sudo
 ```
 
-Drops `hotspot-mode` into `~/.local/bin/` and the SwiftBar plugin into
-`~/SwiftBarPlugins/` if that directory exists. No sudo, no system files.
+Default install drops `hotspot-mode` into `~/.local/bin/` and the SwiftBar
+plugin into `~/SwiftBarPlugins/` if that directory exists. No sudo, no
+system files.
 
-Uninstall: `./uninstall.sh` (also resumes any daemons left paused).
+`--with-system` additionally installs `/etc/sudoers.d/hotspot-mode-system`
+with a NOPASSWD rule scoped to four exact commands:
+
+```
+$USER ALL=(root) NOPASSWD: /usr/bin/tmutil disable
+$USER ALL=(root) NOPASSWD: /usr/bin/tmutil enable
+$USER ALL=(root) NOPASSWD: /usr/bin/mdutil -a -i off
+$USER ALL=(root) NOPASSWD: /usr/bin/mdutil -a -i on
+```
+
+After that, `hotspot-mode on` also runs `sudo -n tmutil disable` and
+`sudo -n mdutil -a -i off` (and `off` reverses them). If the sudoers entry
+isn't installed, those calls silently no-op and the tool falls back to the
+iCloud-only mode.
+
+Uninstall: `./uninstall.sh` (resumes anything paused, removes the user
+files, and removes the sudoers entry if it was ever installed).
 
 ## SwiftBar
 
@@ -70,7 +88,8 @@ Click to toggle. No password prompt because no privileges are needed.
 
 | Variable | Default | Effect |
 | --- | --- | --- |
-| `HOTSPOT_MODE_DAEMONS` | `bird cloudd fileproviderd itunescloudd` | Space-separated list of process names to pause |
+| `HOTSPOT_MODE_DAEMONS` | `bird cloudd fileproviderd itunescloudd` | Space-separated list of process names to SIGSTOP |
+| `HOTSPOT_MODE_SYSTEM_FEATURES` | `tm spotlight` | Which sudo-gated features to engage. Set to empty to disable. |
 | `HOTSPOT_MODE_STATE_FILE` | `/tmp/hotspot-mode.state` | Where the paused-set is recorded |
 
 To extend the pause-set to other tools, e.g. Dropbox or Google Drive,
@@ -102,8 +121,9 @@ adds a hard "stop now" override for the noisy daemons.
 bats test/
 ```
 
-25 tests. `killall` is mocked, so the suite runs without touching any real
-processes and needs no privileges.
+31 tests covering daemon pause/resume, system features, state file
+parsing, and the SwiftBar plugin. `killall` and `sudo` are mocked so the
+suite runs without touching real processes or needing privileges.
 
 ## License
 
