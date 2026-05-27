@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# hotspot-mode - pause upload-heavy macOS daemons while tethered.
+#
+# Suspends iCloud Drive / CloudKit / file provider / iTunes-cloud sync via
+# SIGSTOP so they stop fighting for the cell uplink. Resume with `off`.
+#
+# No sudo required: these daemons run as the current user.
+
+set -uo pipefail
+
+DAEMONS="${HOTSPOT_MODE_DAEMONS:-bird cloudd fileproviderd itunescloudd}"
+STATE_FILE="${HOTSPOT_MODE_STATE_FILE:-/tmp/hotspot-mode.state}"
+KILLALL="${HOTSPOT_MODE_KILLALL:-killall}"
+
+cmd_on() {
+    local paused=()
+    for d in $DAEMONS; do
+        if "$KILLALL" -STOP "$d" 2>/dev/null; then
+            paused+=("$d")
+        fi
+    done
+    if [ "${#paused[@]}" -eq 0 ]; then
+        : > "$STATE_FILE"
+        echo "hotspot-mode: ON (no listed daemons were running)"
+    else
+        printf '%s\n' "${paused[@]}" > "$STATE_FILE"
+        echo "hotspot-mode: ON (paused: ${paused[*]})"
+    fi
+}
+
+cmd_off() {
+    if [ -f "$STATE_FILE" ]; then
+        while IFS= read -r d; do
+            [ -n "$d" ] && "$KILLALL" -CONT "$d" 2>/dev/null || true
+        done < "$STATE_FILE"
+        rm -f "$STATE_FILE"
+    fi
+    # Belt+suspenders: resume every known daemon in case state was lost.
+    for d in $DAEMONS; do
+        "$KILLALL" -CONT "$d" 2>/dev/null || true
+    done
+    echo "hotspot-mode: OFF"
+}
+
+cmd_status() {
+    if [ -f "$STATE_FILE" ]; then
+        local paused
+        paused=$(tr '\n' ' ' < "$STATE_FILE" | sed 's/[[:space:]]*$//')
+        if [ -z "$paused" ]; then
+            echo "on"
+        else
+            echo "on $paused"
+        fi
+    else
+        echo "off"
+    fi
+}
+
+case "${1:-status}" in
+    on)     cmd_on ;;
+    off)    cmd_off ;;
+    status) cmd_status ;;
+    *)      echo "usage: $(basename "$0") {on|off|status}" >&2; exit 1 ;;
+esac
